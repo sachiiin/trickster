@@ -7,13 +7,13 @@ const game = (n, rounds = [], decks = 1) => ({
   id: 'g', created: 1, ended: 0, players: ids(n).map(id => ({ id, name: id, added: 0 })),
   settings: S.defaults(decks), rounds, draft: null
 });
-const round = (n, o = {}) => ({ id: 'r', at: 10, playing: ids(n), dealer: 'p0', bidder: 'p1', bid: 150, trump: '', cards: '', partners: ['p2'], captured: null, made: true, ...o });
+const round = (n, o = {}) => ({ id: 'r', at: 10, playing: ids(n), dealer: 'p0', bidder: 'p1', bid: 150, trump: '', cards: [], count: 1, partners: ['p2'], captured: null, made: true, ...o });
 
 test('made and failed, 4 to 10 players, one and two decks', () => {
   for (let n = 4; n <= 10; n++) for (const [decks, partners] of [[1, ['p2']], [2, ['p2', 'p3']]]) {
     const s = S.defaults(decks), bid = s.min;
     for (const [captured, made] of [[bid, true], [bid - 5, false]]) {
-      const c = S.checkRound(round(n, { partners: partners.slice(0, n - 2), bid, captured, made: null }), s);
+      const c = S.checkRound(round(n, { partners: partners.slice(0, n - 2), count: Math.min(partners.length, n - 2), bid, captured, made: null }), s);
       if (n > partners.length + 1) assert.equal(c.error, '');
       assert.equal(c.value.made, made);
       const score = S.scoreRound(c.value);
@@ -40,7 +40,7 @@ test('bad rounds are refused', () => {
   const s = S.defaults(1);
   assert.match(S.checkRound(round(5, { captured: 255 }), s).error, /250/);
   assert.match(S.checkRound(round(5, { made: null }), s).error, /captured/);
-  assert.match(S.checkRound(round(4, { partners: ['p0', 'p2', 'p3'] }), s).error, /opponent/);
+  assert.match(S.checkRound(round(4, { count: 3, partners: ['p0', 'p2', 'p3'] }), s).error, /opponent/);
   assert.match(S.checkRound(round(5, { bidder: '' }), s).error, /won the bid/);
 });
 
@@ -79,4 +79,35 @@ test('backup round trip, and junk refused', () => {
   const st = { ...S.empty(), games: [game(4, [round(4)])], current: 'g' };
   assert.deepEqual(S.clean(JSON.parse(JSON.stringify(st))), st);
   for (const x of [null, {}, [], { app: 'trickster' }, { app: 'trickster', games: [{}] }]) assert.equal(S.clean(x), null);
+});
+
+test('called cards', () => {
+  const one = S.defaults(1), two = S.defaults(2);
+  const check = (cards, s, was) => S.checkRound(round(5, { bid: s.min, cards }), s, was);
+  const c = (rank, suit, nth = 0) => ({ rank, suit, nth });
+  assert.deepEqual(check([c('', '')], one).value.cards, []);
+  assert.deepEqual(check([c('A', 'hearts', 1)], one).value.cards, [c('A', 'hearts')]);
+  assert.match(check([c('A', '')], one).error, /suit/);
+  assert.match(check([c('', 'hearts')], one).error, /list/);
+  assert.match(check([c('A', 'hearts')], two).error, /first or second/);
+  assert.equal(check([c('A', 'hearts', 1), c('A', 'hearts', 2)], two).error, '');
+  assert.match(check([c('A', 'hearts', 1), c('A', 'hearts', 1)], two).error, /twice/);
+  assert.equal(check([c('A', 'hearts')], two, round(5, { cards: [c('A', 'hearts')] })).error, '');
+});
+
+test('typed card notes from the first version still load', () => {
+  const g = game(4, [round(4, { cards: 'A hearts', count: undefined }), round(4, { cards: '', count: undefined, partners: [] })]);
+  const out = S.clean({ ...S.empty(), games: [g], current: 'g' });
+  assert.deepEqual(out.games[0].rounds.map(r => r.cards), [[{ text: 'A hearts' }], []]);
+  assert.deepEqual(out.games[0].rounds.map(r => r.count), [1, 0]);
+});
+
+test('number of partners', () => {
+  const s = S.defaults(1);
+  assert.match(S.checkRound(round(5, { partners: ['p2', 'p3'] }), s).error, /number of partners is 1/);
+  assert.match(S.checkRound(round(5, { count: 4 }), s).error, /opponent/);
+  assert.equal(S.checkRound(round(5, { count: 2 }), s).error, '');
+  const a = { rank: 'A', suit: 'hearts', nth: 0 }, blank = { rank: '', suit: '', nth: 0 };
+  assert.deepEqual(S.fitCards([blank, a], 1), [a]);
+  assert.deepEqual(S.fitCards([a], 2), [a, blank]);
 });

@@ -3,6 +3,8 @@
   // Every project on the same github.io address shares storage, so keep this name specific.
   const KEY = 'trickster-scores';
   const SIGN = { spades: '\u2660\uFE0E', hearts: '\u2665\uFE0E', diamonds: '\u2666\uFE0E', clubs: '\u2663\uFE0E' };
+  const RANK = { A: 'Ace', K: 'King', Q: 'Queen', J: 'Jack' };
+  const cardName = c => c.text ?? `${c.rank}${SIGN[c.suit] || ''}${c.nth ? (c.nth === 1 ? ' (first)' : ' (second)') : ''}`;
   const $ = id => document.getElementById(id);
   const esc = v => String(v).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
@@ -51,7 +53,9 @@
   const go = h => { if (location.hash === '#' + h) render(); else location.hash = h; };
 
   function newDraft(g) {
-    return { playing: S.likelyPlaying(g), dealer: S.nextDealer(g), bidder: '', bid: '', trump: '', cards: '', partners: [], captured: '', made: null };
+    const playing = S.likelyPlaying(g), last = g.rounds[g.rounds.length - 1];
+    const count = Math.max(0, Math.min(last ? last.count : g.settings.decks, playing.length - 2));
+    return { playing, count, dealer: S.nextDealer(g), bidder: '', bid: '', trump: '', cards: S.fitCards([], count), partners: [], captured: '', made: null };
   }
   function editing() { return location.hash.startsWith('#edit-') ? edit : null; }
   function draft() { return editing()?.d ?? game().draft; }
@@ -95,7 +99,7 @@
     return `<ol class="rounds">${g.rounds.map((r, i) => {
       const s = S.scoreRound(r);
       const facts = [r.partners.length ? 'With ' + r.partners.map(id => esc(nameOf(g, id))).join(', ') : 'Played alone'];
-      if (r.cards) facts.push('called ' + esc(r.cards));
+      if (r.cards.length) facts.push('called ' + r.cards.map(c => esc(cardName(c))).join(', '));
       if (r.captured !== null) facts.push(`captured ${r.captured}`);
       if (r.dealer) facts.push(`${esc(nameOf(g, r.dealer))} dealt`);
       return `<li><h3>Round ${i + 1}: ${esc(nameOf(g, r.bidder))} bid ${r.bid} ${r.trump ? SIGN[r.trump] : ''} and ${r.made ? 'made it' : 'failed'}</h3>
@@ -125,9 +129,10 @@
       const names = lead.length > 2 ? `${lead.length} players` : lead.map(r => r.name).join(' and ');
       const title = !g.rounds.length ? 'Ready to play' : `${names} ${lead.length > 1 ? 'are level' : 'leads'}`;
       const open = d && (d.bidder || d.bid);
+      const called = (d?.cards || []).filter(c => c.text || (c.rank && c.suit));
       return { title, sub: `${count(g.rounds.length, 'round')} played \u00b7 bids ${g.settings.min} to ${g.settings.max}${g.settings.target ? ` \u00b7 target ${g.settings.target}` : ''}`, body: `
         ${hit ? `<div class="note"><p><b>${esc(names)} reached the target of ${g.settings.target}.</b></p><button data-do="end">End game</button></div>` : ''}
-        ${open ? `<div class="note"><p><b>Round in progress:</b> ${d.bidder ? esc(nameOf(g, d.bidder)) : 'bidder not chosen'}${d.bid ? ' bid ' + esc(d.bid) : ''} ${d.trump ? SIGN[d.trump] : ''}</p></div>` : ''}
+        ${open ? `<div class="note"><p><b>Round in progress:</b> ${d.bidder ? esc(nameOf(g, d.bidder)) : 'bidder not chosen'}${d.bid ? ' bid ' + esc(d.bid) : ''} ${d.trump ? SIGN[d.trump] : ''}</p>${called.length ? `<p>Partner cards: ${called.map(c => esc(cardName(c))).join(', ')}</p>` : ''}</div>` : ''}
         <a class="btn main" href="#round">${open ? 'Finish round' : 'Add round'}</a>
         ${scoreList(g, true)}
         <div class="row" data-gap><button data-do="share" data-v="${esc(g.id)}">Share scores</button><button data-do="end">End game</button></div>` };
@@ -145,10 +150,11 @@
         <div class="field"><label for="dealer">Dealer</label><select id="dealer" data-f="dealer"><option value="">Not recorded</option>${inRound.map(p => `<option value="${esc(p.id)}"${p.id === d.dealer ? ' selected' : ''}>${esc(p.name)}</option>`).join('')}</select></div>
         <fieldset><legend>Who won the bid?</legend><div class="row">${inRound.map(p => chip('bidder', p.id, d.bidder === p.id, esc(p.name))).join('')}</div></fieldset>
         <div class="field"><label for="bid">Bid (${s.min} to ${s.max})</label><div class="step"><button type="button" id="bid-down" data-do="bid" data-v="-5" aria-label="Lower bid by 5">\u2212</button><input id="bid" data-f="bid" inputmode="numeric" autocomplete="off" value="${esc(d.bid)}"><button type="button" id="bid-up" data-do="bid" data-v="5" aria-label="Raise bid by 5">+</button></div></div>
-        <fieldset><legend>Trump</legend><div class="row">${S.SUITS.map(x => chip('trump', x, d.trump === x, `<span aria-label="${x}" role="img">${SIGN[x]}</span>`, 'suit' + (x === 'hearts' || x === 'diamonds' ? ' r' : ''))).join('')}</div></fieldset>
-        <div class="field"><label for="cards">Partner cards called (optional)</label><input id="cards" data-f="cards" maxlength="60" autocomplete="off" placeholder="Such as A\u2665\uFE0E" value="${esc(d.cards)}"></div>
+        <fieldset><legend>Trump</legend>${suitChips('trump', d.trump)}</fieldset>
+        <fieldset><legend>Number of partners</legend><div class="row">${Array.from({ length: Math.max(1, inRound.length - 1) }, (_, i) => chip('count', i, d.count === i, i ? String(i) : 'Alone')).join('')}</div></fieldset>
+        ${cardPicker(d, s.decks)}
         <h2>After play</h2>
-        <fieldset><legend>Who were the partners?</legend>${d.bidder ? `<div class="row">${inRound.filter(p => p.id !== d.bidder).map(p => chip('partner', p.id, d.partners.includes(p.id), esc(p.name))).join('')}</div><p class="soft">Choose nobody if the bidder played alone.</p>` : '<p class="soft">Choose the bidder first.</p>'}</fieldset>
+        <fieldset><legend>Who were the partners?</legend>${!d.count ? '<p class="soft">The bidder is playing alone.</p>' : d.bidder ? `<div class="row">${inRound.filter(p => p.id !== d.bidder).map(p => chip('partner', p.id, d.partners.includes(p.id), esc(p.name))).join('')}</div><p class="soft">Choose ${d.count === 1 ? '1 player' : `up to ${d.count} players`}, or nobody if the bidder held the called card${d.count === 1 ? '' : 's'}.</p>` : '<p class="soft">Choose the bidder first.</p>'}</fieldset>
         <div class="field"><label for="captured">Points the bidder's team captured</label><input id="captured" data-f="captured" inputmode="numeric" autocomplete="off" placeholder="0 to ${s.points}" value="${esc(d.captured)}"></div>
         <fieldset><legend>Or just choose the result</legend><div class="row">${chip('made', 'yes', made === true, 'Made')}${chip('made', 'no', made === false, 'Failed')}</div></fieldset>
         <div class="preview" id="preview" aria-live="polite">${preview()}</div>
@@ -193,11 +199,26 @@
     }
   };
 
+  const suitChips = (act, on, pre = '') => `<div class="row">${S.SUITS.map(x => chip(act, pre + x, on === x, `<span aria-label="${x}" role="img">${SIGN[x]}</span>`, 'suit' + (x === 'hearts' || x === 'diamonds' ? ' r' : ''))).join('')}</div>`;
+
+  function cardPicker(d, decks) {
+    if (!d.count) return '';
+    const many = d.cards.length > 1;
+    return `<fieldset><legend>Partner cards called (optional)</legend>${d.cards.map((c, i) => {
+      const drop = c.text ? `<button type="button" data-do="drop-card" data-v="${i}" aria-label="Remove card ${i + 1}">\u2715</button>` : '';
+      if (c.text) return `<div class="card"><div class="pick"><span>${esc(c.text)}</span>${drop}</div></div>`;
+      return `<div class="card" role="group" aria-label="Card ${i + 1}">
+        <div class="pick"><select id="rank-${i}" data-card="${i}" aria-label="Card ${i + 1}"><option value="">${many ? `Choose card ${i + 1}` : 'Choose card'}</option>${S.RANKS.map(r => `<option value="${r}"${r === c.rank ? ' selected' : ''}>${RANK[r] || r}</option>`).join('')}</select>${drop}</div>
+        ${suitChips('card-suit', c.suit, i + ':')}
+        ${decks === 2 || c.nth ? `<div class="row half">${chip('card-nth', i + ':1', c.nth === 1, 'First played')}${chip('card-nth', i + ':2', c.nth === 2, 'Second played')}</div>` : ''}</div>`;
+    }).join('')}</fieldset>`;
+  }
+
   function preview() {
     const g = game(), c = S.checkRound(draft(), g.settings, saved());
     if (c.error) return `<p class="soft">${esc(c.error)}</p>`;
     const s = S.scoreRound(c.value);
-    return `<b>Bid ${c.value.made ? 'made' : 'failed'}</b>${c.value.partners.length ? '' : `, ${esc(nameOf(g, c.value.bidder))} played alone`}
+    return `<b>Bid ${c.value.made ? 'made' : 'failed'}</b>${c.value.partners.length ? '' : `, ${esc(nameOf(g, c.value.bidder))} played alone`}${c.value.partners.length < c.value.count ? `<div class="soft">${c.value.partners.length} of ${c.value.count} partners chosen</div>` : ''}
       <div class="deltas">${c.value.playing.map(id => `<span>${esc(nameOf(g, id))} <b class="${cls(s[id])}">${signed(s[id])}</b></span>`).join('')}</div>`;
   }
 
@@ -207,7 +228,7 @@
     if (h.startsWith('game-')) { arg = state.games.find(x => x.id === h.slice(5) && x.ended); name = arg ? 'past1' : 'past'; }
     else if (h.startsWith('edit-')) {
       const r = g?.rounds.find(x => x.id === h.slice(5));
-      if (r && edit?.id !== r.id) edit = { id: r.id, d: { ...r, playing: [...r.playing], partners: [...r.partners], bid: String(r.bid), captured: r.captured === null ? '' : String(r.captured) } };
+      if (r && edit?.id !== r.id) edit = { id: r.id, d: { ...r, playing: [...r.playing], partners: [...r.partners], cards: S.fitCards(r.cards.map(c => ({ ...c })), r.count), bid: String(r.bid), captured: r.captured === null ? '' : String(r.captured) } };
       name = r ? 'round' : 'history';
     }
     if (!h.startsWith('edit-')) edit = null;
@@ -257,12 +278,18 @@
         d.playing = d.playing.filter(x => x !== v); d.partners = d.partners.filter(x => x !== v);
         if (d.bidder === v) d.bidder = '';
         if (d.dealer === v) d.dealer = '';
+        const most = Math.max(0, d.playing.length - 2);
+        if (d.count > most) { d.count = most; d.cards = S.fitCards(d.cards, most); if (!most) d.partners = []; }
       } else d.playing = game().players.map(p => p.id).filter(id => id === v || d.playing.includes(id));
       touched(); render();
     },
     bidder(v) { const d = draft(); d.bidder = v; d.partners = d.partners.filter(x => x !== v); touched(); render(); },
     partner(v) { const d = draft(); d.partners = d.partners.includes(v) ? d.partners.filter(x => x !== v) : [...d.partners, v]; touched(); render(); },
     trump(v) { const d = draft(); d.trump = d.trump === v ? '' : v; touched(); render(); },
+    'card-suit'(v) { const [i, x] = v.split(':'), c = draft().cards[i]; c.suit = c.suit === x ? '' : x; touched(); render(); },
+    'card-nth'(v) { const [i, n] = v.split(':'), c = draft().cards[i]; c.nth = c.nth === Number(n) ? 0 : Number(n); touched(); render(); },
+    count(v) { const d = draft(); d.count = Number(v); d.cards = S.fitCards(d.cards, d.count); if (!d.count) d.partners = []; touched(); render(); },
+    'drop-card'(v) { const d = draft(); d.cards.splice(Number(v), 1); d.cards = S.fitCards(d.cards, d.count); touched(); render(); },
     bid(v) {
       const d = draft(), s = game().settings, b = S.num(d.bid);
       d.bid = String(b === null ? s.min : Math.min(s.max, Math.max(s.min, b + Number(v))));
@@ -370,7 +397,12 @@
   document.addEventListener('submit', e => { e.preventDefault(); forms[e.target.dataset.form]?.(); });
   document.addEventListener('input', e => {
     const t = e.target;
-    if (t.dataset.f) {
+    if (t.dataset.card) {
+      draft().cards[t.dataset.card].rank = t.value;
+      touched();
+      $('preview').innerHTML = preview();
+      $('error').textContent = '';
+    } else if (t.dataset.f) {
       const d = draft();
       d[t.dataset.f] = t.value;
       if (t.dataset.f === 'captured') d.made = null;

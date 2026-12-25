@@ -1,6 +1,7 @@
 // Scoring rules and data checks. No page code here, so it can be tested with Node.
 (function (root) {
   const SUITS = ['spades', 'hearts', 'diamonds', 'clubs'];
+  const RANKS = ['A', 'K', 'Q', 'J', '10', '9', '8', '7', '6', '5', '4', '3', '2'];
   const POINTS_PER_DECK = 250; // 3 of spades 30, A K Q J 10 are 10 each, 5s are 5 each
 
   function defaults(decks) {
@@ -87,6 +88,51 @@
     return { error, value: v };
   }
 
+  // A called card: { rank, suit, nth }. With two decks nth says whether the first (1)
+  // or second (2) copy played makes the partner; otherwise it is 0.
+  // { text } is a note typed before cards were chosen from a list.
+  const blankCard = () => ({ rank: '', suit: '', nth: 0 });
+  function cleanCards(v) {
+    const list = Array.isArray(v) ? v : typeof v === 'string' ? [{ text: v }] : [];
+    return list.slice(0, 8).filter(Boolean).map(c => {
+      if (typeof c.text === 'string') return { text: c.text.trim().slice(0, 60) };
+      return { rank: RANKS.includes(c.rank) ? c.rank : '', suit: SUITS.includes(c.suit) ? c.suit : '', nth: c.nth === 1 || c.nth === 2 ? c.nth : 0 };
+    }).filter(c => c.text !== '');
+  }
+  const cardKey = c => c.text ?? `${c.rank} ${c.suit} ${c.nth}`;
+
+  // One picker per partner: add blanks, or drop blanks first and then the last cards.
+  function fitCards(cards, count) {
+    const out = [...cards];
+    while (out.length > count) {
+      const blank = out.findLastIndex(c => c.text === undefined && !c.rank && !c.suit);
+      out.splice(blank < 0 ? out.length - 1 : blank, 1);
+    }
+    while (out.length < count) out.push(blankCard());
+    return out;
+  }
+  // Rounds saved before the number of partners was asked for get it from what they hold.
+  const partnerCount = (d, partners, cards) =>
+    (Number.isInteger(d.count) && d.count >= 0 ? d.count : Math.max(0, Math.min(d.playing.length - 2, Math.max(partners.length, cards.length))));
+
+  function checkCards(cards, decks, was) {
+    const kept = new Set((was?.cards || []).map(cardKey));
+    const value = [], seen = new Set();
+    let error = '';
+    for (const c of cleanCards(cards)) {
+      if ('text' in c) { value.push(c); continue; }
+      if (!c.rank && !c.suit) continue;
+      if (decks === 1 && !kept.has(cardKey(c))) c.nth = 0;
+      if (!c.rank) error ||= 'Choose the called card from the list.';
+      else if (!c.suit) error ||= 'Choose the suit of the called card.';
+      else if (decks === 2 && !c.nth && !kept.has(cardKey(c))) error ||= 'Choose first or second for the called card.';
+      else if (seen.has(cardKey(c))) error ||= 'The same card is called twice.';
+      seen.add(cardKey(c));
+      value.push(c);
+    }
+    return { error, value };
+  }
+
   // `was` is the saved round being edited: values it already had stay allowed
   // even if the host has changed the limits since.
   function checkRound(d, s, was) {
@@ -95,12 +141,16 @@
     const captured = hasCaptured ? num(d.captured) : null;
     const made = result(d);
     const partners = d.partners.filter(id => id !== d.bidder && d.playing.includes(id));
+    const cards = checkCards(d.cards, s.decks, was);
+    const count = partnerCount(d, partners, cards.value);
     let error = '';
     if (d.playing.length < 3) error = 'At least 3 players must be in the round.';
     else if (!d.playing.includes(d.bidder)) error = 'Choose who won the bid.';
     else if (bid === null) error = 'Enter the bid.';
     else if ((bid < s.min || bid > s.max) && !(was && was.bid === bid)) error = `The bid must be from ${s.min} to ${s.max}.`;
-    else if (partners.length > d.playing.length - 2) error = 'Leave at least one opponent.';
+    else if (cards.error) error = cards.error;
+    else if (Math.max(count, partners.length) > d.playing.length - 2) error = 'Leave at least one opponent.';
+    else if (partners.length > count) error = `You chose ${partners.length} partners, but the number of partners is ${count}.`;
     else if (hasCaptured && captured === null) error = 'Captured points must be a whole number.';
     else if (captured !== null && captured > s.points && !(was && was.captured === captured)) error = `Only ${s.points} points are in play.`;
     else if (made === null) error = 'Enter the points captured, or choose Made or Failed.';
@@ -108,8 +158,8 @@
       error,
       value: {
         playing: [...d.playing], dealer: d.playing.includes(d.dealer) ? d.dealer : '', bidder: d.bidder, bid,
-        trump: SUITS.includes(d.trump) ? d.trump : '', cards: String(d.cards || '').trim().slice(0, 60),
-        partners, captured, made
+        trump: SUITS.includes(d.trump) ? d.trump : '', cards: cards.value,
+        count, partners, captured, made
       }
     };
   }
@@ -158,8 +208,12 @@
       const draft = d && Array.isArray(d.playing) ? {
         playing: known(d.playing), partners: known(d.partners), bidder: String(d.bidder || ''), dealer: String(d.dealer || ''),
         bid: String(d.bid ?? ''), captured: String(d.captured ?? ''), trump: SUITS.includes(d.trump) ? d.trump : '',
-        cards: String(d.cards || ''), made: typeof d.made === 'boolean' ? d.made : null
+        cards: cleanCards(d.cards), made: typeof d.made === 'boolean' ? d.made : null
       } : null;
+      if (draft) {
+        draft.count = partnerCount({ ...draft, count: d.count }, draft.partners, draft.cards);
+        draft.cards = fitCards(draft.cards, draft.count);
+      }
       games.push({ id: String(g.id), created: time(g.created), ended: time(g.ended), players, settings: st.value, rounds, draft });
     }
     const current = games.some(g => g.id === raw.current && !g.ended) ? raw.current : '';
@@ -173,7 +227,7 @@
 
   const empty = () => ({ app: 'trickster', version: 1, games: [], current: '', setup: { names: [], settings: defaults(1) } });
 
-  const api = { SUITS, defaults, num, result, scoreRound, totals, standings, winners, likelyPlaying, nextDealer, checkSettings, checkRound, stats, clean, empty };
+  const api = { SUITS, RANKS, fitCards, defaults, num, result, scoreRound, totals, standings, winners, likelyPlaying, nextDealer, checkSettings, checkRound, stats, clean, empty };
   root.Scoring = api;
   if (typeof module !== 'undefined') module.exports = api;
 })(globalThis);
