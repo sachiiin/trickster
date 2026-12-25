@@ -1,4 +1,4 @@
-# 3 of Spades scores
+# Trickster
 
 A scorekeeper for 3 of Spades (Kali Tiri), played with real cards. Plain HTML, CSS and JavaScript, with no build step.
 

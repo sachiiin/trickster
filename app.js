@@ -1,7 +1,7 @@
 {
   const S = globalThis.Scoring;
   // Every project on the same github.io address shares storage, so keep this name specific.
-  const KEY = 'kali-tiri-scores';
+  const KEY = 'trickster-scores';
   const SIGN = { spades: '\u2660\uFE0E', hearts: '\u2665\uFE0E', diamonds: '\u2666\uFE0E', clubs: '\u2663\uFE0E' };
   const $ = id => document.getElementById(id);
   const esc = v => String(v).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -238,7 +238,7 @@
 
   function shareText(g) {
     const n = count(g.rounds.length, 'round');
-    return `3 of Spades, ${g.ended ? 'final scores' : 'scores'} after ${n}\n` + S.standings(g).map(r => `${r.rank}. ${r.name}: ${r.total}`).join('\n');
+    return `Trickster, ${g.ended ? 'final scores' : 'scores'} after ${n}\n` + S.standings(g).map(r => `${r.rank}. ${r.name}: ${r.total}`).join('\n');
   }
 
   const acts = {
@@ -312,7 +312,7 @@
       const url = URL.createObjectURL(new Blob([JSON.stringify(state, null, 1)], { type: 'application/json' }));
       const a = document.createElement('a'), t = new Date();
       a.href = url;
-      a.download = `3-of-spades-${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}.json`;
+      a.download = `trickster-${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}.json`;
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 60000);
     },
@@ -394,7 +394,7 @@
       let next = null;
       try { next = S.clean(JSON.parse(await t.files[0].text())); } catch {}
       t.value = '';
-      if (!next) return toast("That file isn't a 3 of Spades backup.");
+      if (!next) return toast("That file isn't a Trickster backup.");
       if (!confirm(`Replace the ${count(state.games.length, 'game')} on this device with the ${count(next.games.length, 'game')} in the backup?`)) return;
       blocked = false;
       change('Backup restored', () => { state = next; });

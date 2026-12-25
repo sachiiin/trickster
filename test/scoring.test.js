@@ -78,5 +78,5 @@ test('stats use finished games and match names', () => {
 test('backup round trip, and junk refused', () => {
   const st = { ...S.empty(), games: [game(4, [round(4)])], current: 'g' };
   assert.deepEqual(S.clean(JSON.parse(JSON.stringify(st))), st);
-  for (const x of [null, {}, [], { app: 'kali-tiri' }, { app: 'kali-tiri', games: [{}] }]) assert.equal(S.clean(x), null);
+  for (const x of [null, {}, [], { app: 'trickster' }, { app: 'trickster', games: [{}] }]) assert.equal(S.clean(x), null);
 });

@@ -137,7 +137,7 @@
 
   // Checks saved or restored data. Returns null when it isn't ours.
   function clean(raw) {
-    if (!raw || raw.app !== 'kali-tiri' || !Array.isArray(raw.games)) return null;
+    if (!raw || raw.app !== 'trickster' || !Array.isArray(raw.games)) return null;
     const time = v => (Number.isFinite(v) ? v : 0);
     const games = [];
     for (const g of raw.games) {
@@ -166,12 +166,12 @@
     const u = raw.setup || {};
     const st = checkSettings(u.settings || {});
     return {
-      app: 'kali-tiri', version: 1, games, current,
+      app: 'trickster', version: 1, games, current,
       setup: { names: Array.isArray(u.names) ? u.names.map(n => String(n).slice(0, 24)) : [], settings: st.error ? defaults(1) : st.value }
     };
   }
 
-  const empty = () => ({ app: 'kali-tiri', version: 1, games: [], current: '', setup: { names: [], settings: defaults(1) } });
+  const empty = () => ({ app: 'trickster', version: 1, games: [], current: '', setup: { names: [], settings: defaults(1) } });
 
   const api = { SUITS, defaults, num, result, scoreRound, totals, standings, winners, likelyPlaying, nextDealer, checkSettings, checkRound, stats, clean, empty };
   root.Scoring = api;
